@@ -127,6 +127,12 @@ uint64_t bsq_prepare(uint64_t h, const uint8_t *sql, size_t n) {
   return (uint64_t)(uintptr_t)st;
 }
 
+// Rows changed by the last INSERT, UPDATE or DELETE on this connection; a SELECT leaves the count alone.
+uint64_t bsq_changes(uint64_t h) { return (uint64_t)sqlite3_changes64((sqlite3 *)(uintptr_t)h); }
+
+// The rowid of the last row inserted on this connection.
+int64_t bsq_last_rowid(uint64_t h) { return (int64_t)sqlite3_last_insert_rowid((sqlite3 *)(uintptr_t)h); }
+
 // Releases the statement. Its last error, if any, is returned.
 uint32_t bsq_finalize(uint64_t s) {
   sqlite3_stmt *st = (sqlite3_stmt *)(uintptr_t)s;
@@ -162,6 +168,13 @@ uint32_t bsq_bind_i64(uint64_t s, uint32_t i, int64_t v) {
   return rc == SQLITE_OK ? 0 : fail_db(sqlite3_db_handle(st), rc);
 }
 
+// SQLite stores a NaN as NULL and keeps the other double values bit for bit.
+uint32_t bsq_bind_f64(uint64_t s, uint32_t i, double v) {
+  sqlite3_stmt *st = (sqlite3_stmt *)(uintptr_t)s;
+  int rc = sqlite3_bind_double(st, (int)i, v);
+  return rc == SQLITE_OK ? 0 : fail_db(sqlite3_db_handle(st), rc);
+}
+
 // SQLITE_TRANSIENT: SQLite takes its own copy, so the caller's buffer may go at once.
 uint32_t bsq_bind_text(uint64_t s, uint32_t i, const uint8_t *p, size_t n) {
   sqlite3_stmt *st = (sqlite3_stmt *)(uintptr_t)s;
@@ -184,6 +197,9 @@ uint32_t bsq_column_count(uint64_t s) { return (uint32_t)sqlite3_column_count((s
 uint32_t bsq_column_type(uint64_t s, uint32_t c) { return (uint32_t)sqlite3_column_type((sqlite3_stmt *)(uintptr_t)s, (int)c); }
 
 int64_t bsq_column_i64(uint64_t s, uint32_t c) { return (int64_t)sqlite3_column_int64((sqlite3_stmt *)(uintptr_t)s, (int)c); }
+
+// NULL reads as 0.0, as sqlite3_column_int64 reads NULL as 0.
+double bsq_column_f64(uint64_t s, uint32_t c) { return sqlite3_column_double((sqlite3_stmt *)(uintptr_t)s, (int)c); }
 
 // The bytes of a text or blob column. The blob pointer is read before the length, as SQLite asks.
 uint32_t bsq_column_bytes(uint64_t s, uint32_t c, uint8_t *out, size_t cap) {

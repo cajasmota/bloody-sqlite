@@ -12,9 +12,11 @@ the compiler check that everything opened is closed. The two have not been compa
   `finish` after `PRAGMA quick_check`), for editing (`open_edit`, write-ahead log), or for reading
   (`open_read`); continue an unfinished new file with `reopen_new`; copy a file as an edit part with
   `open_part_copy`;
-- run statements (`exec`), transactions (`begin`, `commit`), prepared statements with null, integer, text
-  and blob parameters (`prepare`, `bind_*`, `step`, `reset`, `finalize`), and read columns as signed
-  64-bit integers, UTF-8 text or bytes;
+- run statements (`exec`), transactions (`begin`, `commit`, `rollback`), prepared statements with null,
+  integer, real, text and blob parameters (`prepare`, `bind_*` including `bind_f64`, `step`, `reset`,
+  `finalize`), read columns as signed 64-bit integers, real numbers (`column_f64`), UTF-8 text or bytes,
+  and ask for the rows changed by the last write (`changes`) or the last inserted row's id
+  (`last_insert_rowid`);
 - insert a whole table of `u32` or `i64` columns in one call (`insert_columns_u32`, `insert_columns_i64`)
   or one text column from byte offsets (`insert_text_column`);
 - copy a database file, using a file-system clone when possible (`copy_file`), check a connection with

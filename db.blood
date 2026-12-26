@@ -22,11 +22,15 @@ extern service DbFlat {
     fn step(s: u64) -> u32 = "bsq_step"
     fn bind_null(s: u64, i: u32) -> u32 = "bsq_bind_null"
     fn bind_i64(s: u64, i: u32, v: i64) -> u32 = "bsq_bind_i64"
+    fn bind_f64(s: u64, i: u32, v: f64) -> u32 = "bsq_bind_f64"
     fn bind_text(s: u64, i: u32, v: [u8]) -> u32 = "bsq_bind_text"
     fn bind_bytes(s: u64, i: u32, v: [u8]) -> u32 = "bsq_bind_bytes"
     fn column_count(s: u64) -> u32 = "bsq_column_count"
     fn column_type(s: u64, c: u32) -> u32 = "bsq_column_type"
     fn column_i64(s: u64, c: u32) -> i64 = "bsq_column_i64"
+    fn column_f64(s: u64, c: u32) -> f64 = "bsq_column_f64"
+    fn changes(h: u64) -> u64 = "bsq_changes"
+    fn last_rowid(h: u64) -> i64 = "bsq_last_rowid"
     fn column_bytes(s: u64, c: u32, mut out: [u8]) -> u32 = "bsq_column_bytes"
     fn insert_u32(h: u64, sql: [u8], ncols: u32, v: [u32]) -> u32 = "bsq_insert_u32"
     fn insert_i64(h: u64, sql: [u8], ncols: u32, v: [i64]) -> u32 = "bsq_insert_i64"
@@ -126,6 +130,15 @@ pub fn Db.begin(db: Db) needs { DbFlat } fails { DbError } { exec_h(db.handle, "
 
 pub fn Db.commit(db: Db) needs { DbFlat } fails { DbError } { exec_h(db.handle, "COMMIT")? }
 
+/// Rolls back the open transaction.
+pub fn Db.rollback(db: Db) needs { DbFlat } fails { DbError } { exec_h(db.handle, "ROLLBACK")? }
+
+/// The rows changed by the last INSERT, UPDATE or DELETE on this connection; a SELECT does not change the count.
+pub fn Db.changes(db: Db) -> u64 needs { DbFlat } { DbFlat.changes(db.handle) }
+
+/// The rowid of the last row inserted on this connection.
+pub fn Db.last_insert_rowid(db: Db) -> i64 needs { DbFlat } { DbFlat.last_rowid(db.handle) }
+
 /// Prepares one statement. Parameters are numbered from 1.
 pub fn Db.prepare(db: Db, sql: str) -> Stmt needs { DbFlat } fails { DbError } {
     Stmt { handle: prepare_h(db.handle, sql)? }
@@ -140,6 +153,8 @@ priv fn prepare_h(h: u64, sql: str) -> u64 needs { DbFlat } fails { DbError } {
 /// Binds NULL to parameter `i`.
 pub fn Stmt.bind_null(s: Stmt, i: u32) needs { DbFlat } fails { DbError } { check_rc(DbFlat.bind_null(s.handle, i))? }
 pub fn Stmt.bind_i64(s: Stmt, i: u32, v: i64) needs { DbFlat } fails { DbError } { check_rc(DbFlat.bind_i64(s.handle, i, v))? }
+/// Binds a REAL to parameter `i`. SQLite stores NaN as NULL; ask `column_is_null` for that.
+pub fn Stmt.bind_f64(s: Stmt, i: u32, v: f64) needs { DbFlat } fails { DbError } { check_rc(DbFlat.bind_f64(s.handle, i, v))? }
 /// SQLite keeps its own copy of the text.
 pub fn Stmt.bind_text(s: Stmt, i: u32, v: str) needs { DbFlat } fails { DbError } {
     check_rc(DbFlat.bind_text(s.handle, i, std.bytes.of_str(v)))?
@@ -166,6 +181,8 @@ pub fn Stmt.columns(s: Stmt) -> u32 needs { DbFlat } { DbFlat.column_count(s.han
 pub fn Stmt.column_is_null(s: Stmt, c: u32) -> bool needs { DbFlat } { DbFlat.column_type(s.handle, c) == 5 }
 /// An integer column. NULL reads as 0: ask `column_is_null` first when that matters.
 pub fn Stmt.column_i64(s: Stmt, c: u32) -> i64 needs { DbFlat } { DbFlat.column_i64(s.handle, c) }
+/// A REAL column, bit for bit. NULL reads as 0.0, as `column_i64` reads NULL as 0.
+pub fn Stmt.column_f64(s: Stmt, c: u32) -> f64 needs { DbFlat } { DbFlat.column_f64(s.handle, c) }
 /// A text column, copied. Fails when the stored bytes are not UTF-8.
 pub fn Stmt.column_text(s: Stmt, c: u32) -> str needs { DbFlat } fails { DbError } {
     try { std.text.from_utf8(column_vec(s.handle, c))? } catch {
