@@ -1,7 +1,7 @@
 /// SQLite without garbage for the memory manager: a connection (`Db`) and a statement (`Stmt`) are linear, and each
 /// must be closed on every path. The C side is src/c/db_flat.c; this file says what the calls mean. Texts and bytes
 /// read from the database are copied.
-namespace bloody.sqlite
+namespace bloody_sqlite
 
 /// SQLite refused, or a value did not fit. `code` is SQLite's code (100 and 101 are not failures); the codes from
 /// 1001 up are ours, see src/c/db_flat.c. `text` is SQLite's own text for the failure.

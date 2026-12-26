@@ -4,12 +4,9 @@ Package {
     ffi: Ffi {
         symbols: ["bsq_*"]
         common: Link {
-            c_sources: ["src/c/db_flat.c"]
+            c_sources: ["src/c/db_flat.c", "src/c/db_sqlite.c"]
             include_dirs: ["vendor/sqlite"]
             c_flags: ["-O3", "-w"]
-            // Made once by tools/build-libs.sh: SQLite takes 11 s to compile.
-            libs: ["bloodysqlite"]
-            lib_dirs: ["vendor/built"]
         }
     }
 }

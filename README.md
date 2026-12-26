@@ -49,7 +49,7 @@ Measured on one Apple Silicon Mac, macOS 27.2.1, 2026-12-26; three runs, lowest 
 | 100,000 index lookups (ms) | 96-97 | 106-110 |
 | `GROUP BY` over all rows (ms) | 119-133 | 16.4-16.7 |
 | 1,000 one-row transactions (ms) | 3220-3361 | 3142-3560 |
-| Build time of the program (s) | 8.1-8.2 (7.4 of it SQLite, once) | 3.6-3.9 |
+| Build time of the program (s) | 8.1-8.2 (7.4 of it SQLite, then built once) | 3.6-3.9 |
 | Binary size (MB) | 1.5 | 4.9 |
 | Peak resident memory (MB) | 33 | 46-47 |
 
@@ -80,10 +80,16 @@ The package needs these C files, all inside the package:
 - `src/c/db_sqlite.c`: the single place that includes the SQLite amalgamation with its options;
 - `vendor/sqlite/sqlite3.c` and `vendor/sqlite/sqlite3.h`: SQLite 3.45.1 (see `vendor/sqlite/README.md`).
 
-`tools/build-libs.sh` compiles `src/c/db_sqlite.c` once into `vendor/built/libbloodysqlite.a` (and
-`vendor/built-x86_64/` on Intel macOS). `package.blood` names `src/c/db_flat.c`, the include folder
-`vendor/sqlite`, and the library `bloodysqlite` in `vendor/built`, and declares the symbols `bsq_*`. A user
-depends on it with `allow_ffi: true` and provides its C service in `main`.
+`package.blood` names the two `.c` files as C sources, the include folder `vendor/sqlite` and the symbols `bsq_*`,
+so there is no separate build step. A user depends on it with `allow_ffi: true` and provides its C service in
+`main`. Blood does not keep compiled C, so every build compiles SQLite again: about 13 seconds more on an Apple
+Silicon Mac.
+
+## Take it from GitHub
+
+```text
+blood pkg add https://github.com/cajasmota/bloody-sqlite.git --name=bloody_sqlite --rev=COMMIT --allow-ffi
+```
 
 ## Example
 
@@ -112,12 +118,12 @@ Create `main.blood`:
 namespace app
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    provide { bloody.sqlite.DbFlat } {
+    provide { bloody_sqlite.DbFlat } {
         let out = try {
             let t = std.r#test.TempDir.with_prefix("bsq")?
             defer std.r#test.TempDir.close(move t)?
             let path = std.r#test.TempDir.join(t, "example.db")?
-            let db = bloody.sqlite.Db.open_new(path)?
+            let db = bloody_sqlite.Db.open_new(path)?
             let made = try {
                 db.exec("CREATE TABLE item(name TEXT, n INTEGER)")?
                 db.begin()?
@@ -128,16 +134,16 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdi
                 let _ = q.step()?
                 "count=${q.column_i64(0)}\n"
             } catch {
-                bloody.sqlite.DbError { code, text } => "sqlite $code: $text\n",
+                bloody_sqlite.DbError { code, text } => "sqlite $code: $text\n",
             }
             let done = try { db.finish()?; true } catch {
-                bloody.sqlite.DbError { .. } => false,
+                bloody_sqlite.DbError { .. } => false,
                 std.sys.IoError { .. } => false,
             }
             if done { made } else { "finish failed\n" }
         } catch {
             std.sys.IoError { .. } => "io error\n",
-            bloody.sqlite.DbError { code, text } => "sqlite $code: $text\n",
+            bloody_sqlite.DbError { code, text } => "sqlite $code: $text\n",
         }
         let ok = try { std.sys.Stdio.write_out(std.bytes.of_str(out))?; true } catch { std.sys.IoError { .. } => false }
         if ok { 0 } else { 1 }
@@ -148,7 +154,6 @@ pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdi
 Build and run it from the workspace folder:
 
 ```sh
-bloody-sqlite/tools/build-libs.sh
 blood build app.main -o app
 ./app
 ```

@@ -1,4 +1,4 @@
-// The thin C layer over SQLite for bloody.sqlite. Every name starts with bsq_. Blood sees handles as u64 (0 = none),
+// The thin C layer over SQLite for bloody_sqlite. Every name starts with bsq_. Blood sees handles as u64 (0 = none),
 // texts and bytes as (pointer, length), results as an int code, and the text of a failure from bsq_last_text.
 // One thread only: SQLite is built with SQLITE_THREADSAFE=0 and the last error is kept in one place.
 // Codes: 0 is success; SQLite's own codes otherwise (100 = a row, 101 = done); ours start at 1001.

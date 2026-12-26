@@ -37,15 +37,6 @@ now_ns() {
     fi
 }
 
-t0=$(now_ns)
-if ! (cd "$tmp/bloody-sqlite" && tools/build-libs.sh) > "$tmp/build_lib.log" 2>&1; then
-    echo "bench/run.sh: building the SQLite library failed" >&2
-    cat "$tmp/build_lib.log" >&2
-    exit 1
-fi
-t1=$(now_ns)
-sqlite_lib_build_ns=$((t1 - t0))
-
 build_one() {
     local entry=$1 bin=$2 log=$3 start end
     start=$(now_ns)
@@ -142,9 +133,7 @@ cat "$tmp/bloody.out"
 echo "== bsqlite =="
 cat "$tmp/bsqlite.out"
 echo "== build, size, memory =="
-echo "sqlite_lib_build_ns=$sqlite_lib_build_ns"
 echo "bloody_build_ns=$bloody_build_ns"
-echo "bloody_build_total_ns=$((sqlite_lib_build_ns + bloody_build_ns))"
 echo "bsqlite_build_ns=$bsqlite_build_ns"
 echo "bloody_binary_bytes=$bloody_bytes"
 echo "bsqlite_binary_bytes=$bsqlite_bytes"

@@ -19,9 +19,9 @@ priv fn value_of(k: u64) -> i64 {
     ((k * 13 + 7) % 1000).to_i64()
 }
 
-priv fn count_other(path: str) -> i64 needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
+priv fn count_other(path: str) -> i64 needs { bloody_sqlite.DbFlat, std.sys.Fs } fails { bloody_sqlite.DbError, std.sys.IoError } {
     if !std.sys.Fs.exists(path)? { return -1 }
-    let r = bloody.sqlite.Db.open_read(path)?
+    let r = bloody_sqlite.Db.open_read(path)?
     defer r.close()?
     let q = r.prepare("SELECT count(*) FROM bench")?
     defer q.finalize()?
@@ -29,8 +29,8 @@ priv fn count_other(path: str) -> i64 needs { bloody.sqlite.DbFlat, std.sys.Fs }
     q.column_i64(0)
 }
 
-priv fn run_work(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fails { bloody.sqlite.DbError, std.sys.IoError } {
-    let db = bloody.sqlite.Db.open_edit(path)?
+priv fn run_work(path: str) -> str needs { bloody_sqlite.DbFlat, std.sys.Fs } fails { bloody_sqlite.DbError, std.sys.IoError } {
+    let db = bloody_sqlite.Db.open_edit(path)?
     defer db.close()?
     db.exec("PRAGMA journal_mode=WAL")?
     db.exec("PRAGMA synchronous=FULL")?
@@ -72,7 +72,7 @@ priv fn run_work(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fa
             let k = (j * 10) % 1000000
             let txt = make_text(k)
             q.bind_text_bytes(1, txt)?
-            if !q.step()? { fail bloody.sqlite.DbError { code: 1006, text: "lookup found no row" } }
+            if !q.step()? { fail bloody_sqlite.DbError { code: 1006, text: "lookup found no row" } }
             lookup_sum += q.column_i64(0)
             q.reset()?
         }
@@ -145,14 +145,14 @@ priv fn run_work(path: str) -> str needs { bloody.sqlite.DbFlat, std.sys.Fs } fa
 }
 
 pub fn main() -> u8 needs { std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    provide { bloody.sqlite.DbFlat } {
+    provide { bloody_sqlite.DbFlat } {
         let out = try {
             let s = run_work("ours.db")?
             let other = count_other("bsqlite.db")?
             s.push("other_rows=$other\n")
             s
         } catch {
-            bloody.sqlite.DbError { code, text } => "error sqlite $code: $text\n",
+            bloody_sqlite.DbError { code, text } => "error sqlite $code: $text\n",
             std.sys.IoError { .. } => "error io\n",
         }
         let ok = try { std.sys.Stdio.write_out(std.bytes.of_str(out))?; true } catch { std.sys.IoError { .. } => false }

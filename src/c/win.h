@@ -1,4 +1,4 @@
-// Windows path helpers for the C layer of bloody.sqlite: UTF-8 paths to wide paths, with the long-path prefix.
+// Windows path helpers for the C layer of bloody_sqlite: UTF-8 paths to wide paths, with the long-path prefix.
 #ifndef BSQ_WIN_H
 #define BSQ_WIN_H
 #include <stddef.h>
