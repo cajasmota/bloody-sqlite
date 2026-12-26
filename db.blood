@@ -100,7 +100,7 @@ pub fn Db.open_read(path: str) -> Db needs { DbFlat } fails { DbError } {
     Db { handle: open_at(path, 1)?, path: "", part: "" }
 }
 
-/// The connection's handle: the C functions that add to the connection (db_rank.c) take it.
+/// The connection's handle, for C functions that take a raw connection.
 pub fn Db.handle_of(db: Db) -> u64 { db.handle }
 
 /// The file of a database made by `open_new` in an earlier process and not finished yet, opened again to add to it
@@ -247,8 +247,7 @@ pub fn Db.close(move db: Db) needs { DbFlat, std.sys.Fs } fails { DbError, std.s
 }
 
 /// `PRAGMA quick_check` on an open connection, through that connection: "" when the file is whole, else what SQLite
-/// says. It reads the whole file, so it is run only where an answer would otherwise rest on a file that
-/// may be damaged: the question on graph.db, and an edit of a graph.db whose stamp the record does not vouch for.
+/// says. It reads the whole file, so call it only when its answer is needed.
 pub fn Db.check_text(db: Db) -> str needs { DbFlat } {
     let (code, text) = verdict(db.handle)
     if code == 0 { return "" }
@@ -256,24 +255,23 @@ pub fn Db.check_text(db: Db) -> str needs { DbFlat } {
     text
 }
 
-/// Ends a file made with `open_new`: closes it, checks what is on disk (`PRAGMA quick_check`, on a new read-only
-/// connection, so the check sees the file and not a schema the writer had in memory), and renames it over the final
-/// name. A file that fails the check is removed and the error says why. Other kinds of database are refused: close them.
-pub fn Db.finish(move db: Db) needs { DbFlat, std.sys.Clock, std.sys.Fs } fails { DbError, std.sys.IoError } {
+/// Ends a file made with `open_new`: closes it, checks what is on disk (`PRAGMA quick_check`, on a new connection, so
+/// the check sees the file and not a schema the writer had in memory), and renames it over the final name. A file that
+/// fails the check is removed and the error says why. Other kinds of database are refused: close them. A caller may
+/// pass `false` for `check` only when the part is a copy of a file that was checked, and only the caller's own rows
+/// were written.
+pub fn Db.finish(move db: Db, check: bool = true) needs { DbFlat, std.sys.Clock, std.sys.Fs } fails { DbError, std.sys.IoError } {
     let Db { handle, path, part } = move db
     if part == "" {
         let _ = DbFlat.close(handle)
         fail DbError { code: 1004, text: "finish is for a file made with Db.open_new; close this one" }
     }
-    // A part made by an edit (its meta says ids are kept) gets no whole check: the file it was copied from had one, and an
-    // edit writes only its own rows. A part of a full write is checked whole, as before.
-    let kept = kept_ids(handle)
     let rc = DbFlat.close(handle)
     if rc != 0 {
         if std.sys.Fs.exists(part)? { std.sys.Fs.remove(part)? }
         check_rc(rc)?
     }
-    if !kept {
+    if check {
         let (code, text) = verdict_of(part)
         if code != 0 {
             if std.sys.Fs.exists(part)? { std.sys.Fs.remove(part)? }
@@ -283,23 +281,16 @@ pub fn Db.finish(move db: Db) needs { DbFlat, std.sys.Clock, std.sys.Fs } fails 
     replace(part, path)?
 }
 
-/// Whether the `meta` of this connection says the node ids were kept by an edit (`ids` = "kept"). False when it cannot
-/// say, so the whole check runs.
-priv fn kept_ids(h: u64) -> bool needs { DbFlat } {
-    let s = DbFlat.prepare(h, std.bytes.of_str("select value from meta where key = 'ids'"))
-    if s == 0 { return false }
-    let kept = false
-    if DbFlat.step(s) == 100 {
-        kept = (std.text.from_utf8(column_vec(s, 0)) ?? "") == "kept"
-    }
-    let _ = DbFlat.finalize(s)
-    kept
-}
-
 /// The verdict on the file at `part`, read through a new connection.
 priv fn verdict_of(part: str) -> (u32, str) needs { DbFlat } {
-    let h = DbFlat.open(std.bytes.of_str(part), 1)
+    // A read-only connection does not load CHECK constraints into the schema, so quick_check would miss them. The
+    // first read-only open still reports a missing or unreadable part with the same error as before.
+    let probe = DbFlat.open(std.bytes.of_str(part), 1)
+    if probe == 0 { return (DbFlat.last_code(), last_text()) }
+    let _ = DbFlat.close(probe)
+    let h = DbFlat.open(std.bytes.of_str(part), 2)
     if h == 0 { return (DbFlat.last_code(), last_text()) }
+    let _ = DbFlat.exec(h, std.bytes.of_str("PRAGMA query_only=ON"))
     let v = verdict(h)
     let _ = DbFlat.close(h)
     v

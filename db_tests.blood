@@ -2,7 +2,7 @@ namespace bloody.sqlite
 
 // Each test works in its own temporary folder. A connection that is only closed is closed by `defer`, so any `?`
 // after it is safe. A new file is finished or closed explicitly, after every fallible step has run inside `try`.
-// Kills and separate processes are in bench/db-check.py.
+// Killing the process during a write is not covered here.
 
 /// Counts the rows of a table.
 priv fn count_rows(db: Db, table: str) -> i64 needs { DbFlat } fails { DbError } {
@@ -66,6 +66,15 @@ priv fn check_values(db: Db) needs { DbFlat } fails { DbError } {
     assert !q.step()?
 }
 
+/// Writes a part whose meta claims kept ids and whose table holds a row that breaks its CHECK constraint.
+priv fn write_broken_checked(db: Db) needs { DbFlat } fails { DbError } {
+    db.exec("CREATE TABLE meta(key TEXT, value TEXT)")?
+    db.exec("INSERT INTO meta VALUES ('ids', 'kept')")?
+    db.exec("CREATE TABLE n(a INTEGER CHECK (a > 0))")?
+    db.exec("PRAGMA ignore_check_constraints=ON")?
+    db.exec("INSERT INTO n VALUES (-1)")?
+}
+
 test "the SQLite version compiled in is the one vendored" {
     provide { DbFlat, std.sys.Host } {
     }
@@ -75,7 +84,7 @@ test "a new file is written beside its name and renamed when finished" {
     provide { DbFlat, std.sys.Host } {
         let t = std.test.TempDir.with_prefix("db")?
         defer std.test.TempDir.close(move t)?
-        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let final = "${std.test.TempDir.path(t)}/out.db"
         let db = Db.open_new(final)?
         let out = try {
             db.exec("CREATE TABLE n(a INTEGER)")?
@@ -100,7 +109,7 @@ test "closing a new file that was not finished removes it" {
     provide { DbFlat, std.sys.Host } {
         let t = std.test.TempDir.with_prefix("db")?
         defer std.test.TempDir.close(move t)?
-        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let final = "${std.test.TempDir.path(t)}/out.db"
         let db = Db.open_new(final)?
         let out = try { db.exec("CREATE TABLE n(a INTEGER)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
         assert out == "ok"
@@ -114,7 +123,7 @@ test "a part left by a run that did not finish is replaced" {
     provide { DbFlat, std.sys.Host } {
         let t = std.test.TempDir.with_prefix("db")?
         defer std.test.TempDir.close(move t)?
-        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let final = "${std.test.TempDir.path(t)}/out.db"
         junk_file("$final.part", 4096, 120)?
         let db = Db.open_new(final)?
         let out = try { db.exec("CREATE TABLE n(a INTEGER)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
@@ -130,7 +139,7 @@ test "a reader keeps the old file until the new one is finished" {
     provide { DbFlat, std.sys.Host } {
         let t = std.test.TempDir.with_prefix("db")?
         defer std.test.TempDir.close(move t)?
-        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let final = "${std.test.TempDir.path(t)}/out.db"
         let first = Db.open_new(final)?
         let made = try { first.exec("CREATE TABLE n(a INTEGER); INSERT INTO n VALUES (1)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
         assert made == "ok"
@@ -155,9 +164,50 @@ test "finish refuses a file that was not made with open_new, and closes it" {
     provide { DbFlat, std.sys.Host } {
         let t = std.test.TempDir.with_prefix("db")?
         defer std.test.TempDir.close(move t)?
-        let db = Db.open_edit("${std.test.TempDir.path(t)}/edit.db")?
+        let dir = std.test.TempDir.path(t)
+        let db = Db.open_edit("$dir/edit.db")?
         let out = try { db.finish()?; "finished" } catch { DbError { code, .. } => "$code", std.sys.IoError { path, kind } => "io|$path|$kind" }
         assert out == "1004"
+        let w = Db.open_edit("$dir/read.db")?
+        let made = try { w.exec("CREATE TABLE n(a INTEGER)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert made == "ok"
+        w.close()?
+        let r = Db.open_read("$dir/read.db")?
+        let ro = try { r.finish()?; "finished" } catch { DbError { code, .. } => "$code", std.sys.IoError { path, kind } => "io|$path|$kind" }
+        assert ro == "1004"
+    }
+}
+
+test "finish checks a kept-ids part and removes it unless the caller turns the check off" {
+    provide { DbFlat, std.sys.Host } {
+        let t = std.test.TempDir.with_prefix("db")?
+        defer std.test.TempDir.close(move t)?
+        let final = "${std.test.TempDir.path(t)}/out.db"
+        let first = Db.open_new(final)?
+        let made = try { first.exec("CREATE TABLE v(n INTEGER); INSERT INTO v VALUES (7)")?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert made == "ok"
+        first.finish()?
+
+        let checked = Db.open_new(final)?
+        let broken = try { write_broken_checked(checked)?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert broken == "ok"
+        let out = try { checked.finish()?; "finished" } catch { DbError { code, text } => "$code|$text", std.sys.IoError { path, kind } => "io|$path|$kind" }
+        assert out.starts_with("11|")
+        assert present(final) == "yes"
+        assert present("$final.part") == "no"
+        let r = Db.open_read(final)?
+        defer r.close()?
+        assert count_rows(r, "v")? == 1
+
+        let unchecked = Db.open_new(final)?
+        let broken2 = try { write_broken_checked(unchecked)?; "ok" } catch { DbError { code, text } => "$code|$text" }
+        assert broken2 == "ok"
+        unchecked.finish(false)?
+        assert present(final) == "yes"
+        assert present("$final.part") == "no"
+        let after = Db.open_read(final)?
+        defer after.close()?
+        assert count_rows(after, "n")? == 1
     }
 }
 
@@ -165,7 +215,7 @@ test "finish removes a new file that fails quick_check, and reports why" {
     provide { DbFlat, std.sys.Host } {
         let t = std.test.TempDir.with_prefix("db")?
         defer std.test.TempDir.close(move t)?
-        let final = "${std.test.TempDir.path(t)}/graph.db"
+        let final = "${std.test.TempDir.path(t)}/out.db"
         let db = Db.open_new(final)?
         // Drop the index from the schema but keep its pages: quick_check finds pages that nothing uses.
         let made = try {
