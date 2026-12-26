@@ -88,7 +88,7 @@ Silicon Mac.
 ## Take it from GitHub
 
 ```text
-blood pkg add https://github.com/cajasmota/bloody-sqlite.git --name=bloody_sqlite --rev=COMMIT --allow-ffi
+blood pkg add https://github.com/cajasmota/bloody-sqlite.git --name=bloody_sqlite --rev=COMMIT --allow-ffi --caps Fs,Clock
 ```
 
 ## Example
